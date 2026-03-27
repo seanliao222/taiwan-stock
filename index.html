@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>台股智能分析系統</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0d1117; --bg2: #161b22; --bg3: #21262d;
+    --border: #30363d; --text: #e6edf3; --text2: #8b949e;
+    --green: #3fb950; --red: #f85149; --yellow: #d29922;
+    --blue: #58a6ff; --purple: #bc8cff; --orange: #ffa657;
+    --accent: #1f6feb;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:var(--bg); color:var(--text); font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; font-size:14px; }
+
+  /* HEADER */
+  .header { background:var(--bg2); border-bottom:1px solid var(--border); padding:12px 20px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; position:sticky; top:0; z-index:100; }
+  .logo { font-size:18px; font-weight:700; color:var(--blue); display:flex; align-items:center; gap:8px; }
+  .logo span { color:var(--text2); font-size:12px; font-weight:400; }
+  .header-right { display:flex; align-items:center; gap:12px; }
+  .status-badge { padding:4px 10px; border-radius:20px; font-size:11px; font-weight:600; }
+  .status-live { background:rgba(63,185,80,.15); color:var(--green); border:1px solid rgba(63,185,80,.3); }
+  .status-sim { background:rgba(210,153,34,.15); color:var(--yellow); border:1px solid rgba(210,153,34,.3); }
+  .refresh-btn { background:var(--accent); color:#fff; border:none; border-radius:6px; padding:6px 14px; cursor:pointer; font-size:13px; transition:.2s; }
+  .refresh-btn:hover { background:#388bfd; }
+  .last-update { color:var(--text2); font-size:12px; }
+
+  /* MARKET STRIP */
+  .market-strip { background:var(--bg2); border-bottom:1px solid var(--border); padding:8px 20px; display:flex; gap:24px; overflow-x:auto; }
+  .market-item { display:flex; align-items:center; gap:8px; white-space:nowrap; }
+  .market-name { color:var(--text2); font-size:12px; }
+  .market-price { font-weight:600; font-size:15px; }
+  .market-chg { font-size:12px; padding:2px 6px; border-radius:4px; }
+  .up { color:var(--red) } .down { color:var(--green) }
+  .up-bg { background:rgba(248,81,73,.12); color:var(--red) }
+  .down-bg { background:rgba(63,185,80,.12); color:var(--green) }
+  .flat { color:var(--text2) }
+
+  /* MAIN */
+  .container { max-width:1400px; margin:0 auto; padding:20px; }
+
+  /* TABS */
+  .tabs { display:flex; gap:4px; margin-bottom:16px; border-bottom:1px solid var(--border); }
+  .tab { padding:8px 16px; border:none; background:transparent; color:var(--text2); cursor:pointer; font-size:13px; border-bottom:2px solid transparent; transition:.2s; }
+  .tab:hover { color:var(--text); }
+  .tab.active { color:var(--blue); border-bottom-color:var(--blue); }
+
+  /* SEARCH / SORT BAR */
+  .toolbar { display:flex; gap:10px; margin-bottom:16px; flex-wrap:wrap; align-items:center; }
+  .search-box { flex:1; min-width:200px; background:var(--bg2); border:1px solid var(--border); border-radius:6px; padding:8px 12px; color:var(--text); font-size:13px; outline:none; }
+  .search-box:focus { border-color:var(--blue); }
+  .sort-select { background:var(--bg2); border:1px solid var(--border); border-radius:6px; padding:8px 10px; color:var(--text); font-size:13px; cursor:pointer; outline:none; }
+  .count-badge { color:var(--text2); font-size:12px; }
+
+  /* STOCK GRID */
+  .stock-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(300px,1fr)); gap:12px; }
+
+  .stock-card { background:var(--bg2); border:1px solid var(--border); border-radius:10px; padding:16px; cursor:pointer; transition:.15s; position:relative; overflow:hidden; }
+  .stock-card:hover { border-color:var(--blue); transform:translateY(-1px); box-shadow:0 4px 20px rgba(0,0,0,.4); }
+  .stock-card::before { content:''; position:absolute; top:0; left:0; right:0; height:3px; }
+  .card-strong::before { background:linear-gradient(90deg,#3fb950,#58a6ff); }
+  .card-medium::before { background:linear-gradient(90deg,#d29922,#ffa657); }
+  .card-watch::before { background:linear-gradient(90deg,#8b949e,#21262d); }
+
+  .card-header { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:10px; }
+  .stock-info h3 { font-size:15px; font-weight:700; }
+  .stock-info p { color:var(--text2); font-size:12px; margin-top:2px; }
+  .recommend-badge { padding:3px 8px; border-radius:4px; font-size:11px; font-weight:700; }
+  .badge-strong { background:rgba(63,185,80,.2); color:var(--green); }
+  .badge-medium { background:rgba(210,153,34,.2); color:var(--yellow); }
+  .badge-watch { background:rgba(139,148,158,.15); color:var(--text2); }
+
+  .price-row { display:flex; align-items:baseline; gap:8px; margin-bottom:8px; }
+  .price { font-size:22px; font-weight:700; }
+  .price-chg { font-size:13px; }
+
+  .reason { color:var(--text2); font-size:12px; line-height:1.5; margin-bottom:10px; padding:6px 8px; background:var(--bg3); border-radius:4px; border-left:3px solid var(--accent); }
+
+  .indicators { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+  .ind-item { background:var(--bg3); border-radius:4px; padding:5px 8px; text-align:center; }
+  .ind-label { font-size:10px; color:var(--text2); margin-bottom:2px; }
+  .ind-value { font-size:12px; font-weight:600; }
+  .ind-green { color:var(--green); } .ind-red { color:var(--red); } .ind-yellow { color:var(--yellow); } .ind-blue { color:var(--blue); }
+
+  .confidence-row { margin-top:10px; }
+  .conf-label { display:flex; justify-content:space-between; font-size:11px; color:var(--text2); margin-bottom:4px; }
+  .conf-bar { height:4px; background:var(--bg3); border-radius:2px; overflow:hidden; }
+  .conf-fill { height:100%; border-radius:2px; transition:width .5s; }
+
+  /* MODAL */
+  .modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,.7); z-index:1000; display:none; align-items:center; justify-content:center; padding:20px; backdrop-filter:blur(3px); }
+  .modal-overlay.open { display:flex; }
+  .modal { background:var(--bg2); border:1px solid var(--border); border-radius:12px; width:100%; max-width:760px; max-height:90vh; overflow-y:auto; }
+  .modal-header { display:flex; justify-content:space-between; align-items:center; padding:16px 20px; border-bottom:1px solid var(--border); position:sticky; top:0; background:var(--bg2); z-index:1; }
+  .modal-title h2 { font-size:18px; } .modal-title p { color:var(--text2); font-size:13px; }
+  .modal-close { background:var(--bg3); border:none; color:var(--text); cursor:pointer; border-radius:6px; padding:6px 10px; font-size:16px; }
+  .modal-body { padding:20px; }
+  .modal-price-row { display:flex; align-items:baseline; gap:12px; margin-bottom:16px; }
+  .modal-price { font-size:32px; font-weight:700; }
+  .modal-indicators { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:16px; }
+  .modal-ind { background:var(--bg3); border-radius:6px; padding:10px; }
+  .modal-ind-label { font-size:11px; color:var(--text2); margin-bottom:4px; }
+  .modal-ind-value { font-size:16px; font-weight:700; }
+  .chart-wrap { position:relative; height:220px; margin-bottom:16px; }
+  .analysis-box { background:var(--bg3); border-radius:6px; padding:12px; font-size:13px; line-height:1.7; color:var(--text2); }
+  .analysis-box b { color:var(--text); }
+
+  /* PROGRESS BAR */
+  .progress-bar { position:fixed; bottom:0; left:0; right:0; height:3px; background:var(--bg3); }
+  .progress-fill { height:100%; background:var(--blue); transition:width 1s linear; }
+
+  /* LOADING */
+  .loading { text-align:center; padding:60px 20px; color:var(--text2); }
+  .spinner { width:32px; height:32px; border:3px solid var(--border); border-top-color:var(--blue); border-radius:50%; animation:spin .8s linear infinite; margin:0 auto 12px; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+
+  .empty-state { text-align:center; padding:60px 20px; color:var(--text2); }
+
+  @media(max-width:600px) {
+    .stock-grid { grid-template-columns:1fr; }
+    .modal-indicators { grid-template-columns:repeat(2,1fr); }
+  }
+</style>
+</head>
+<body>
+
+<header class="header">
+  <div class="logo">📈 台股智能分析 <span>Taiwan Stock AI Screener</span></div>
+  <div class="header-right">
+    <span class="status-badge status-sim" id="dataBadge">⚡ 載入中</span>
+    <span class="last-update" id="lastUpdate">--</span>
+    <button class="refresh-btn" onclick="loadAllData()">🔄 刷新</button>
+  </div>
+</header>
+
+<div class="market-strip" id="marketStrip">
+  <div class="market-item"><span class="market-name">加權指數</span><span class="market-price" id="taiex-p">--</span><span class="market-chg" id="taiex-c">--</span></div>
+  <div class="market-item"><span class="market-name">元大台50</span><span class="market-price" id="etf50-p">--</span><span class="market-chg" id="etf50-c">--</span></div>
+  <div class="market-item"><span class="market-name">台積電</span><span class="market-price" id="tsmc-p">--</span><span class="market-chg" id="tsmc-c">--</span></div>
+  <div class="market-item"><span class="market-name">聯發科</span><span class="market-price" id="mtk-p">--</span><span class="market-chg" id="mtk-c">--</span></div>
+  <div class="market-item"><span class="market-name">鴻海</span><span class="market-price" id="hon-p">--</span><span class="market-chg" id="hon-c">--</span></div>
+</div>
+
+<div class="container">
+  <div class="tabs">
+    <button class="tab active" data-tab="all">全部</button>
+    <button class="tab" data-tab="strong">🔥 強力推薦</button>
+    <button class="tab" data-tab="value">💎 價值股</button>
+    <button class="tab" data-tab="oversold">📉 超賣反彈</button>
+    <button class="tab" data-tab="volume">📊 爆量異動</button>
+  </div>
+  <div class="toolbar">
+    <input class="search-box" id="searchBox" placeholder="🔍 搜尋股票代號或名稱…" oninput="renderCards()">
+    <select class="sort-select" id="sortSelect" onchange="renderCards()">
+      <option value="confidence">信心指數</option>
+      <option value="change">漲跌幅</option>
+      <option value="volume">成交量比</option>
+      <option value="rsi_low">RSI 低→高</option>
+    </select>
+    <span class="count-badge" id="countBadge"></span>
+  </div>
+  <div id="stockGrid" class="stock-grid">
+    <div class="loading"><div class="spinner"></div>正在載入台股資料…</div>
+  </div>
+</div>
+
+<!-- Modal -->
+<div class="modal-overlay" id="modalOverlay" onclick="closeModal(event)">
+  <div class="modal" id="modalBox">
+    <div class="modal-header">
+      <div class="modal-title"><h2 id="modalTitle">--</h2><p id="modalSub">--</p></div>
+      <button class="modal-close" onclick="closeModalDirect()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="modal-price-row">
+        <span class="modal-price" id="modalPrice">--</span>
+        <span class="price-chg" id="modalChg">--</span>
+      </div>
+      <div class="modal-indicators" id="modalIndicators"></div>
+      <div class="chart-wrap"><canvas id="modalChart"></canvas></div>
+      <div class="analysis-box" id="modalAnalysis"></div>
+    </div>
+  </div>
+</div>
+
+<div class="progress-bar"><div class="progress-fill" id="progressFill" style="width:100%"></div></div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+// STOCK LIST (20 major Taiwan stocks)
+// ═══════════════════════════════════════════════════════════════
+const STOCKS = [
+  { code:'2330', name:'台積電', sector:'半導體', yahoo:'2330.TW' },
+  { code:'2454', name:'聯發科', sector:'IC設計', yahoo:'2454.TW' },
+  { code:'2317', name:'鴻海', sector:'電子代工', yahoo:'2317.TW' },
+  { code:'2308', name:'台達電', sector:'電源零件', yahoo:'2308.TW' },
+  { code:'2382', name:'廣達', sector:'雲端伺服器', yahoo:'2382.TW' },
+  { code:'3231', name:'緯創', sector:'電子代工', yahoo:'3231.TW' },
+  { code:'4938', name:'和碩', sector:'電子代工', yahoo:'4938.TW' },
+  { code:'3711', name:'日月光', sector:'封測', yahoo:'3711.TW' },
+  { code:'2303', name:'聯電', sector:'晶圓代工', yahoo:'2303.TW' },
+  { code:'2412', name:'中華電', sector:'電信', yahoo:'2412.TW' },
+  { code:'2881', name:'富邦金', sector:'金融', yahoo:'2881.TW' },
+  { code:'2882', name:'國泰金', sector:'金融', yahoo:'2882.TW' },
+  { code:'2884', name:'玉山金', sector:'金融', yahoo:'2884.TW' },
+  { code:'3045', name:'台灣大', sector:'電信', yahoo:'3045.TW' },
+  { code:'4904', name:'遠傳', sector:'電信', yahoo:'4904.TW' },
+  { code:'2603', name:'長榮', sector:'航運', yahoo:'2603.TW' },
+  { code:'2609', name:'陽明', sector:'航運', yahoo:'2609.TW' },
+  { code:'2615', name:'萬海', sector:'航運', yahoo:'2615.TW' },
+  { code:'1301', name:'台塑', sector:'石化', yahoo:'1301.TW' },
+  { code:'1303', name:'南亞', sector:'石化', yahoo:'1303.TW' },
+];
+
+const MARKET_SYMBOLS = [
+  { id:'taiex', yahoo:'^TWII', label:'加權指數', pEl:'taiex-p', cEl:'taiex-c' },
+  { id:'etf50', yahoo:'0050.TW', label:'元大台50', pEl:'etf50-p', cEl:'etf50-c' },
+  { id:'tsmc',  yahoo:'2330.TW', label:'台積電', pEl:'tsmc-p', cEl:'tsmc-c' },
+  { id:'mtk',   yahoo:'2454.TW', label:'聯發科', pEl:'mtk-p', cEl:'mtk-c' },
+  { id:'hon',   yahoo:'2317.TW', label:'鴻海', pEl:'hon-p', cEl:'hon-c' },
+];
+
+// ═══════════════════════════════════════════════════════════════
+// STATE
+// ═══════════════════════════════════════════════════════════════
+let stockData = [];
+let activeTab = 'all';
+let modalChart = null;
+let refreshTimer = null;
+let countdown = 60;
+let dataSource = 'sim'; // 'live' or 'sim'
+
+// ═══════════════════════════════════════════════════════════════
+// SIMULATION ENGINE (deterministic per day)
+// ═══════════════════════════════════════════════════════════════
+function seededRand(seed) {
+  let s = seed;
+  return function() {
+    s = (s * 1664525 + 1013904223) & 0xffffffff;
+    return (s >>> 0) / 0xffffffff;
+  };
+}
+
+function generateSimData(stock) {
+  const today = new Date();
+  const daySeed = today.getFullYear()*10000 + (today.getMonth()+1)*100 + today.getDate();
+  const rand = seededRand(daySeed + stock.code.charCodeAt(0)*997 + parseInt(stock.code));
+
+  const basePrice = {
+    '2330': 820, '2454': 1050, '2317': 168, '2308': 320, '2382': 285,
+    '3231': 45, '4938': 68, '3711': 120, '2303': 56, '2412': 118,
+    '2881': 72, '2882': 55, '2884': 32, '3045': 105, '4904': 72,
+    '2603': 185, '2609': 62, '2615': 68, '1301': 78, '1303': 70,
+  }[stock.code] || 100;
+
+  const chgPct = (rand()-0.5)*8;
+  const price = +(basePrice * (1 + chgPct/100)).toFixed(1);
+  const rsi = Math.floor(rand()*70 + 15);
+  const macdCross = rand() > 0.6;
+  const aboveMa5 = rand() > 0.45;
+  const aboveMa20 = rand() > 0.5;
+  const volRatio = +(rand()*3 + 0.3).toFixed(2);
+  const volume = Math.floor(rand()*50000 + 5000);
+
+  // Generate 60-day history
+  const history = [];
+  let p = basePrice * (1 - (rand()-0.5)*0.15);
+  for (let i=60; i>=0; i--) {
+    const r2 = seededRand(daySeed + stock.code.charCodeAt(0)*13 + i*7).call();
+    p = +(p * (1 + (r2-0.5)*0.04)).toFixed(1);
+    const d = new Date(today); d.setDate(d.getDate()-i);
+    if (d.getDay()!==0 && d.getDay()!==6) {
+      history.push({ date: d.toISOString().slice(0,10), close: p, vol: Math.floor(r2*40000+3000) });
+    }
+  }
+
+  return { price, chgPct, rsi, macdCross, aboveMa5, aboveMa20, volRatio, volume, history };
+}
+
+// ═══════════════════════════════════════════════════════════════
+// SCORING ENGINE
+// ═══════════════════════════════════════════════════════════════
+function scoreStock(d) {
+  let score = 40;
+  const reasons = [];
+  const tags = [];
+
+  if (d.rsi < 35) { score += 20; reasons.push(`RSI ${d.rsi} 超賣區間，反彈機率高`); tags.push('oversold'); }
+  else if (d.rsi < 50) { score += 10; reasons.push(`RSI ${d.rsi} 中性偏弱`); }
+  else if (d.rsi > 70) { score -= 10; reasons.push(`RSI ${d.rsi} 過熱，注意回調`); }
+  else { reasons.push(`RSI ${d.rsi} 健康區間`); }
+
+  if (d.macdCross) { score += 18; reasons.push('MACD 黃金交叉，多頭訊號'); tags.push('strong'); }
+
+  if (d.aboveMa5 && d.aboveMa20) { score += 15; reasons.push('站穩 MA5/MA20，趨勢向上'); tags.push('strong'); }
+  else if (d.aboveMa5) { score += 8; reasons.push('站上 MA5，短線轉強'); }
+  else if (d.aboveMa20) { score += 5; reasons.push('守住 MA20 中期支撐'); }
+
+  if (d.volRatio > 2) { score += 15; reasons.push(`成交量放大 ${d.volRatio}x，主力介入`); tags.push('volume'); }
+  else if (d.volRatio > 1.5) { score += 8; reasons.push(`量比 ${d.volRatio}x，量能放大`); tags.push('volume'); }
+
+  if (d.chgPct > 3) { score += 8; tags.push('strong'); }
+  else if (d.chgPct > 1) { score += 4; }
+  else if (d.chgPct < -3) { score -= 5; }
+
+  // Value stock: stable sector (telecom, finance) with moderate RSI
+  if (['2412','2881','2882','2884','3045','4904'].includes(d.code)) {
+    tags.push('value');
+    if (d.rsi < 55) score += 5;
+  }
+
+  score = Math.min(95, Math.max(10, score));
+
+  let level = 'watch';
+  if (score >= 70) level = 'strong';
+  else if (score >= 50) level = 'medium';
+
+  const topReason = reasons.slice(0,2).join('；');
+  return { score, level, reason: topReason, tags };
+}
+
+// ═══════════════════════════════════════════════════════════════
+// DATA LOADING
+// ═══════════════════════════════════════════════════════════════
+async function fetchYahoo(symbol) {
+  const PROXIES = [
+    `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=1d&range=3mo`,
+    `https://query2.finance.yahoo.com/v8/finance/chart/${symbol}?interval=1d&range=3mo`,
+  ];
+  for (const url of PROXIES) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
+      if (!res.ok) continue;
+      const json = await res.json();
+      const result = json?.chart?.result?.[0];
+      if (!result) continue;
+      const meta = result.meta;
+      const timestamps = result.timestamp || [];
+      const closes = result.indicators?.quote?.[0]?.close || [];
+      const vols = result.indicators?.quote?.[0]?.volume || [];
+      const history = timestamps.map((ts,i) => ({
+        date: new Date(ts*1000).toISOString().slice(0,10),
+        close: closes[i] ? +closes[i].toFixed(2) : null,
+        vol: vols[i] || 0
+      })).filter(x=>x.close);
+      return { live: true, price: meta.regularMarketPrice, chgPct: ((meta.regularMarketPrice - meta.previousClose)/meta.previousClose)*100, history };
+    } catch {}
+  }
+  return null;
+}
+
+function calcRSI(closes, period=14) {
+  if (closes.length < period+1) return 50;
+  let gains=0, losses=0;
+  for (let i=closes.length-period; i<closes.length; i++) {
+    const d = closes[i]-closes[i-1];
+    if (d>0) gains+=d; else losses-=d;
+  }
+  if (losses===0) return 100;
+  const rs = (gains/period)/(losses/period);
+  return +( 100 - 100/(1+rs) ).toFixed(1);
+}
+
+function calcMACD(closes) {
+  if (closes.length < 26) return { cross: false };
+  const ema = (arr, n) => {
+    const k = 2/(n+1); let e = arr[0];
+    for (let i=1;i<arr.length;i++) e = arr[i]*k + e*(1-k);
+    return e;
+  };
+  const ema12 = ema(closes.slice(-12), 12);
+  const ema26 = ema(closes.slice(-26), 26);
+  const macd = ema12 - ema26;
+  const ema12p = ema(closes.slice(-13,-1), 12);
+  const ema26p = ema(closes.slice(-27,-1), 26);
+  const macdPrev = ema12p - ema26p;
+  return { cross: macd > 0 && macdPrev <= 0 || (macd > macdPrev && macdPrev < 0 && macd > -1) };
+}
+
+function calcMA(closes, n) {
+  if (closes.length < n) return null;
+  return closes.slice(-n).reduce((a,b)=>a+b,0)/n;
+}
+
+async function loadAllData() {
+  document.getElementById('stockGrid').innerHTML = '<div class="loading"><div class="spinner"></div>載入資料中…</div>';
+  document.getElementById('dataBadge').textContent = '⚡ 載入中';
+  document.getElementById('dataBadge').className = 'status-badge status-sim';
+
+  let liveCount = 0;
+  const results = [];
+
+  for (const stock of STOCKS) {
+    let simData = generateSimData(stock);
+    let live = null;
+    try { live = await fetchYahoo(stock.yahoo); } catch {}
+
+    let price, chgPct, history, rsi, macdCross, aboveMa5, aboveMa20, volRatio;
+
+    if (live && live.history.length > 10) {
+      liveCount++;
+      price = live.price;
+      chgPct = live.chgPct;
+      history = live.history;
+      const closes = history.map(h=>h.close);
+      rsi = calcRSI(closes);
+      macdCross = calcMACD(closes).cross;
+      const ma5 = calcMA(closes, 5);
+      const ma20 = calcMA(closes, 20);
+      aboveMa5 = price > (ma5||price);
+      aboveMa20 = price > (ma20||price);
+      const avgVol = history.slice(-20).reduce((a,h)=>a+h.vol,0)/20;
+      const lastVol = history[history.length-1]?.vol || 0;
+      volRatio = avgVol > 0 ? +(lastVol/avgVol).toFixed(2) : 1;
+    } else {
+      ({ price, chgPct, rsi, macdCross, aboveMa5, aboveMa20, volRatio } = simData);
+      history = simData.history;
+    }
+
+    const indicators = { price, chgPct, rsi, macdCross, aboveMa5, aboveMa20, volRatio, history };
+    const scoring = scoreStock({ ...indicators, code: stock.code });
+    results.push({ ...stock, ...indicators, ...scoring });
+  }
+
+  stockData = results;
+  dataSource = liveCount > 5 ? 'live' : liveCount > 0 ? 'partial' : 'sim';
+
+  const badge = document.getElementById('dataBadge');
+  if (dataSource === 'live') { badge.textContent = '✅ 即時報價'; badge.className = 'status-badge status-live'; }
+  else if (dataSource === 'partial') { badge.textContent = `⚡ 部分即時 (${liveCount}/${STOCKS.length})`; badge.className = 'status-badge status-sim'; }
+  else { badge.textContent = '🔵 模擬資料'; badge.className = 'status-badge status-sim'; }
+
+  document.getElementById('lastUpdate').textContent = `更新：${new Date().toLocaleTimeString('zh-TW')}`;
+
+  // Market strip
+  for (const ms of MARKET_SYMBOLS) {
+    const s = stockData.find(x => x.yahoo === ms.yahoo);
+    if (s) {
+      document.getElementById(ms.pEl).textContent = s.price?.toFixed(2) ?? '--';
+      const c = s.chgPct;
+      const el = document.getElementById(ms.cEl);
+      el.textContent = (c>=0?'+':'')+c.toFixed(2)+'%';
+      el.className = 'market-chg ' + (c>0?'up-bg':c<0?'down-bg':'');
+    }
+  }
+
+  renderCards();
+  resetCountdown();
+}
+
+// ═══════════════════════════════════════════════════════════════
+// RENDER
+// ═══════════════════════════════════════════════════════════════
+function renderCards() {
+  const tab = activeTab;
+  const search = document.getElementById('searchBox').value.trim().toLowerCase();
+  const sort = document.getElementById('sortSelect').value;
+
+  let data = stockData.filter(s => {
+    if (search && !s.code.includes(search) && !s.name.includes(search)) return false;
+    if (tab === 'strong') return s.level === 'strong';
+    if (tab === 'value') return s.tags.includes('value');
+    if (tab === 'oversold') return s.tags.includes('oversold');
+    if (tab === 'volume') return s.tags.includes('volume');
+    return true;
+  });
+
+  data.sort((a,b) => {
+    if (sort==='confidence') return b.score - a.score;
+    if (sort==='change') return b.chgPct - a.chgPct;
+    if (sort==='volume') return b.volRatio - a.volRatio;
+    if (sort==='rsi_low') return a.rsi - b.rsi;
+    return 0;
+  });
+
+  document.getElementById('countBadge').textContent = `${data.length} 檔`;
+
+  if (!data.length) {
+    document.getElementById('stockGrid').innerHTML = '<div class="empty-state">😔 沒有符合條件的股票</div>';
+    return;
+  }
+
+  const html = data.map(s => {
+    const chgSign = s.chgPct >= 0 ? '+' : '';
+    const chgCls = s.chgPct > 0 ? 'up' : s.chgPct < 0 ? 'down' : 'flat';
+    const badgeCls = s.level==='strong' ? 'badge-strong' : s.level==='medium' ? 'badge-medium' : 'badge-watch';
+    const badgeText = s.level==='strong' ? '強力推薦' : s.level==='medium' ? '中性觀察' : '留意觀望';
+    const cardCls = s.level==='strong' ? 'card-strong' : s.level==='medium' ? 'card-medium' : 'card-watch';
+    const confColor = s.score>=70 ? '#3fb950' : s.score>=50 ? '#d29922' : '#8b949e';
+    const macdColor = s.macdCross ? 'ind-green' : 'ind-red';
+    const ma5Color = s.aboveMa5 ? 'ind-green' : 'ind-red';
+    const ma20Color = s.aboveMa20 ? 'ind-green' : 'ind-red';
+    const rsiColor = s.rsi<35 ? 'ind-green' : s.rsi>70 ? 'ind-red' : 'ind-blue';
+    const volColor = s.volRatio>1.5 ? 'ind-green' : 'ind-yellow';
+
+    return `<div class="stock-card ${cardCls}" onclick="openModal('${s.code}')">
+      <div class="card-header">
+        <div class="stock-info"><h3>${s.code} ${s.name}</h3><p>${s.sector}</p></div>
+        <span class="recommend-badge ${badgeCls}">${badgeText}</span>
+      </div>
+      <div class="price-row">
+        <span class="price ${chgCls}">$${s.price?.toFixed(2)??'--'}</span>
+        <span class="price-chg ${chgCls}">${chgSign}${s.chgPct?.toFixed(2)??'--'}%</span>
+      </div>
+      <div class="reason">${s.reason}</div>
+      <div class="indicators">
+        <div class="ind-item"><div class="ind-label">RSI(14)</div><div class="ind-value ${rsiColor}">${s.rsi}</div></div>
+        <div class="ind-item"><div class="ind-label">MACD</div><div class="ind-value ${macdColor}">${s.macdCross?'黃金叉':'待交叉'}</div></div>
+        <div class="ind-item"><div class="ind-label">量比</div><div class="ind-value ${volColor}">${s.volRatio}x</div></div>
+        <div class="ind-item"><div class="ind-label">MA5</div><div class="ind-value ${ma5Color}">${s.aboveMa5?'站上':'跌破'}</div></div>
+        <div class="ind-item"><div class="ind-label">MA20</div><div class="ind-value ${ma20Color}">${s.aboveMa20?'站上':'跌破'}</div></div>
+        <div class="ind-item"><div class="ind-label">信心</div><div class="ind-value" style="color:${confColor}">${s.score}%</div></div>
+      </div>
+      <div class="confidence-row">
+        <div class="conf-label"><span>信心指數</span><span>${s.score}%</span></div>
+        <div class="conf-bar"><div class="conf-fill" style="width:${s.score}%;background:${confColor}"></div></div>
+      </div>
+    </div>`;
+  }).join('');
+
+  document.getElementById('stockGrid').innerHTML = html;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// MODAL
+// ═══════════════════════════════════════════════════════════════
+function openModal(code) {
+  const s = stockData.find(x=>x.code===code);
+  if (!s) return;
+  document.getElementById('modalTitle').textContent = `${s.code} ${s.name}`;
+  document.getElementById('modalSub').textContent = `${s.sector} | Yahoo: ${s.yahoo}`;
+  const chgSign = s.chgPct >= 0 ? '+' : '';
+  const chgCls = s.chgPct > 0 ? 'up' : s.chgPct < 0 ? 'down' : 'flat';
+  document.getElementById('modalPrice').textContent = `$${s.price?.toFixed(2)??'--'}`;
+  document.getElementById('modalChg').className = `price-chg ${chgCls}`;
+  document.getElementById('modalChg').textContent = `${chgSign}${s.chgPct?.toFixed(2)??'--'}%`;
+
+  const inds = [
+    { label:'RSI(14)', value: s.rsi, color: s.rsi<35?'#3fb950':s.rsi>70?'#f85149':'#58a6ff' },
+    { label:'MACD', value: s.macdCross?'🟢 黃金交叉':'⚪ 尚未交叉', color: s.macdCross?'#3fb950':'#8b949e' },
+    { label:'量比', value: s.volRatio+'x', color: s.volRatio>1.5?'#3fb950':'#d29922' },
+    { label:'MA5', value: s.aboveMa5?'▲ 站上':'▼ 跌破', color: s.aboveMa5?'#3fb950':'#f85149' },
+    { label:'MA20', value: s.aboveMa20?'▲ 站上':'▼ 跌破', color: s.aboveMa20?'#3fb950':'#f85149' },
+    { label:'信心指數', value: s.score+'%', color: s.score>=70?'#3fb950':s.score>=50?'#d29922':'#8b949e' },
+  ];
+  document.getElementById('modalIndicators').innerHTML = inds.map(i=>
+    `<div class="modal-ind"><div class="modal-ind-label">${i.label}</div><div class="modal-ind-value" style="color:${i.color}">${i.value}</div></div>`
+  ).join('');
+
+  // Chart
+  if (modalChart) { modalChart.destroy(); modalChart = null; }
+  const history = s.history.slice(-60);
+  const labels = history.map(h=>h.date.slice(5));
+  const closes = history.map(h=>h.close);
+  // MA5, MA20
+  const ma5arr = closes.map((_,i)=> i>=4 ? closes.slice(i-4,i+1).reduce((a,b)=>a+b,0)/5 : null);
+  const ma20arr = closes.map((_,i)=> i>=19 ? closes.slice(i-19,i+1).reduce((a,b)=>a+b,0)/20 : null);
+
+  const ctx = document.getElementById('modalChart').getContext('2d');
+  modalChart = new Chart(ctx, {
+    data: {
+      labels,
+      datasets: [
+        { type:'line', label:'收盤價', data:closes, borderColor:'#58a6ff', backgroundColor:'rgba(88,166,255,.08)', borderWidth:2, pointRadius:0, tension:.3, order:1 },
+        { type:'line', label:'MA5', data:ma5arr, borderColor:'#ffa657', borderWidth:1.5, pointRadius:0, tension:.3, spanGaps:true, order:2 },
+        { type:'line', label:'MA20', data:ma20arr, borderColor:'#bc8cff', borderWidth:1.5, pointRadius:0, tension:.3, spanGaps:true, order:3 },
+        { type:'bar', label:'成交量', data:history.map(h=>h.vol), backgroundColor:'rgba(88,166,255,.15)', yAxisID:'y2', order:4 },
+      ]
+    },
+    options: {
+      responsive:true, maintainAspectRatio:false, animation:false,
+      plugins:{ legend:{ labels:{ color:'#8b949e', usePointStyle:true, font:{size:11} } } },
+      scales:{
+        x:{ ticks:{ color:'#8b949e', maxTicksLimit:8, font:{size:10} }, grid:{ color:'rgba(48,54,61,.5)' } },
+        y:{ ticks:{ color:'#8b949e', font:{size:11} }, grid:{ color:'rgba(48,54,61,.5)' } },
+        y2:{ position:'right', ticks:{ color:'#8b949e', font:{size:10}, callback:v=>v>1e6?(v/1e6).toFixed(1)+'M':v>1e3?(v/1e3).toFixed(0)+'K':v }, grid:{ display:false } },
+      }
+    }
+  });
+
+  // Analysis text
+  const parts = [];
+  if (s.rsi<35) parts.push(`<b>超賣訊號</b>：RSI(14) = ${s.rsi}，已進入超賣區間（< 35），統計上短期反彈機率較高。`);
+  else if (s.rsi>70) parts.push(`<b>超買警示</b>：RSI(14) = ${s.rsi}，過熱區間，短期可能面臨回調壓力。`);
+  else parts.push(`<b>RSI</b>：${s.rsi}，位於健康區間，無明顯超買/超賣訊號。`);
+  if (s.macdCross) parts.push(`<b>MACD 黃金交叉</b>：DIF 向上穿越 DEA，技術面轉為多頭排列，為重要買入訊號。`);
+  parts.push(`<b>均線</b>：${s.aboveMa5?'站上 MA5 ✅':' 跌破 MA5 ⚠️'}，${s.aboveMa20?'站上 MA20 ✅':'跌破 MA20 ⚠️'}。${s.aboveMa5&&s.aboveMa20?'多頭趨勢確立，可留意買點。':''}`);
+  if (s.volRatio>2) parts.push(`<b>爆量異動</b>：今日成交量是近期均量的 ${s.volRatio} 倍，量能顯著放大，有主力介入跡象。`);
+  parts.push(`<b>綜合評分</b>：${s.score}/100 — ${s.level==='strong'?'技術面積極偏多，具備佈局條件。':s.level==='medium'?'指標中性，可持續觀察追蹤。':'技術面偏弱，建議觀望待訊號明確。'}`);
+  document.getElementById('modalAnalysis').innerHTML = '<b>技術分析摘要</b><br><br>' + parts.join('<br><br>');
+
+  document.getElementById('modalOverlay').classList.add('open');
+}
+
+function closeModal(e) { if (e.target === document.getElementById('modalOverlay')) closeModalDirect(); }
+function closeModalDirect() {
+  document.getElementById('modalOverlay').classList.remove('open');
+  if (modalChart) { modalChart.destroy(); modalChart=null; }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// TABS
+// ═══════════════════════════════════════════════════════════════
+document.querySelectorAll('.tab').forEach(t => {
+  t.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+    t.classList.add('active');
+    activeTab = t.dataset.tab;
+    renderCards();
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════
+// AUTO REFRESH COUNTDOWN
+// ═══════════════════════════════════════════════════════════════
+function resetCountdown() {
+  clearInterval(refreshTimer);
+  countdown = 60;
+  document.getElementById('progressFill').style.width = '100%';
+  refreshTimer = setInterval(() => {
+    countdown--;
+    document.getElementById('progressFill').style.width = (countdown/60*100)+'%';
+    if (countdown <= 0) { loadAllData(); }
+  }, 1000);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// KEYBOARD
+// ═══════════════════════════════════════════════════════════════
+document.addEventListener('keydown', e => { if (e.key==='Escape') closeModalDirect(); });
+
+// ═══════════════════════════════════════════════════════════════
+// INIT
+// ═══════════════════════════════════════════════════════════════
+loadAllData();
+</script>
+</body>
+</html>
